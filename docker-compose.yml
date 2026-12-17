@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dastavez-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dastavez
+    ports:
+      - "5432:5432"
+    volumes:
+      - dastavez_pgdata:/var/lib/postgresql/data
+
+volumes:
+  dastavez_pgdata:

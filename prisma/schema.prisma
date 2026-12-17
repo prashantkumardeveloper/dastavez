@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum FamilyRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum InvitationStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+enum DocumentCategory {
+  IDENTITY
+  EDUCATION
+  FINANCIAL
+  INSURANCE
+  MEDICAL
+  PROPERTY
+  VEHICLE
+  LEGAL
+  EMPLOYMENT
+  OTHER
+}
+
+enum RenewalStatus {
+  ACTIVE
+  RENEWAL_IN_PROGRESS
+  RENEWED
+  NOT_APPLICABLE
+}
+
+enum ReminderType {
+  DAYS_90
+  DAYS_30
+  DAYS_7
+  EXPIRED
+}
+
+enum NotificationType {
+  EXPIRY_90
+  EXPIRY_30
+  EXPIRY_7
+  EXPIRED
+  FAMILY_INVITE
+  EMERGENCY_REQUEST
+  EMERGENCY_RELEASED
+  SHARE_ACCESSED
+  SYSTEM
+}
+
+enum EmergencyContactStatus {
+  INVITED
+  ACTIVE
+  REVOKED
+}
+
+enum EmergencyRequestState {
+  PENDING
+  WAITING_PERIOD
+  APPROVED
+  REJECTED
+  VETOED
+  RELEASED
+  EXPIRED
+}
+
+enum KeyPurpose {
+  PERSONAL_VAULT
+  RECOVERY_BACKUP
+  FAMILY_VAULT
+  EMERGENCY_NOMINEE
+}
+
+enum PackType {
+  LOAN
+  VISA
+  INSURANCE
+  CUSTOM
+}
+
+model User {
+  id                     String                  @id @default(cuid())
+  email                  String                  @unique
+  name                   String
+  phone                  String?
+  avatarColor            String?
+  passwordHash           String
+  passwordSalt           String
+  publicKey              String?                 // Base64 X25519 public key (libsodium)
+  encryptedPrivateKey    String?                 // AES-256-GCM encrypted X25519 private key (encrypted by user's Vault Key)
+  privateKeyNonce        String?
+  emailVerified          Boolean                 @default(false)
+  twoFactorEnabled       Boolean                 @default(false)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  sessions               Session[]
+  webAuthnCredentials    WebAuthnCredential[]
+  passwordResetTokens    PasswordResetToken[]
+  ownedFamilies          Family[]                @relation("FamilyOwner")
+  familyMemberships      FamilyMember[]
+  documents              Document[]              @relation("DocumentOwner")
+  notifications          Notification[]
+  emergencyContactsOwned EmergencyContact[]      @relation("EmergencyOwner")
+  emergencyNomineeOf     EmergencyContact[]      @relation("EmergencyNominee")
+  emergencyRequestsMade  EmergencyRequest[]      @relation("EmergencyRequester")
+  wrappedVaultKeys       WrappedVaultKey[]
+  shareLinks             ShareLink[]
+  documentPacks          DocumentPack[]
+  activityLogs           ActivityLog[]
+  recoveryConfiguration  RecoveryConfiguration?
+
+  @@index([email])
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  tokenHash    String   @unique
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  lastActiveAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model WebAuthnCredential {
+  id                  String   @id @default(cuid())
+  userId              String
+  credentialId        String   @unique
+  publicKey           String
+  counter             Int      @default(0)
+  deviceType          String?
+  backedUp            Boolean  @default(false)
+  transports          String[] @default([])
+  friendlyName        String   @default("Passkey")
+  createdAt           DateTime @default(now())
+  lastUsedAt          DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("webauthn_credentials")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model RecoveryConfiguration {
+  id                      String    @id @default(cuid())
+  userId                  String    @unique
+  kdfAlgorithm            String    @default("ARGON2ID")
+  kdfSalt                 String
+  kdfMemoryKiB            Int       @default(65536)
+  kdfIterations           Int       @default(3)
+  kdfParallelism          Int       @default(1)
+  wrappedVaultKey         String    // Vault Key wrapped with Argon2id KEK (AES-256-GCM)
+  wrapNonce               String
+  recoveryWrappedVaultKey String?   // Vault Key wrapped with Recovery Key (AES-256-GCM)
+  recoveryWrapNonce       String?
+  recoveryKeyFingerprint  String?   // SHA-256 fingerprint for UI verification status
+  keyVersion              Int       @default(1)
+  rotatedAt               DateTime?
+  recoveryVerifiedAt      DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("recovery_configurations")
+}
+
+model Family {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner             User               @relation("FamilyOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members           FamilyMember[]
+  documents         Document[]
+  wrappedVaultKeys  WrappedVaultKey[]
+  emergencyContacts EmergencyContact[]
+  activityLogs      ActivityLog[]
+
+  @@index([ownerId])
+  @@map("families")
+}
+
+model FamilyMember {
+  id           String           @id @default(cuid())
+  familyId     String
+  userId       String?
+  invitedEmail String
+  role         FamilyRole       @default(VIEWER)
+  status       InvitationStatus @default(PENDING)
+  inviteToken  String?          @unique
+  invitedById  String
+  joinedAt     DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([familyId, invitedEmail])
+  @@index([userId])
+  @@index([invitedEmail])
+  @@map("family_members")
+}
+
+model Document {
+  id                String            @id @default(cuid())
+  ownerId           String
+  familyId          String?
+  storageKey        String            @unique
+  storageBucket     String?
+  encryptedSize     Int               // Ciphertext byte length
+  fileNonce         String            // Base64 12-byte AES-GCM nonce for file payload
+  wrappedDek        String            // Base64 AES-GCM wrapped DEK (wrapped by Vault Key or Family Vault Key)
+  dekNonce          String            // Base64 12-byte AES-GCM nonce for DEK wrap
+  keyVersion        Int               @default(1)
+  checksumSha256    String            // SHA-256 of ciphertext blob for integrity verification
+  ocrProcessed      Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  owner             User              @relation("DocumentOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  family            Family?           @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  metadata          DocumentMetadata?
+  expiryReminders   ExpiryReminder[]
+
+  @@index([ownerId])
+  @@index([familyId])
+  @@index([createdAt])
+  @@map("documents")
+}
+
+model DocumentMetadata {
+  id                String           @id @default(cuid())
+  documentId        String           @unique
+  // Encrypted metadata (title, description, originalFilename, mimeType, notes, tags)
+  encryptedMetadata String
+  metaNonce         String
+  // Minimal explicitly disclosed plaintext metadata for server-side expiry reminders & filtering
+  category          DocumentCategory @default(OTHER)
+  issueDate         DateTime?
+  expiryDate        DateTime?
+  renewalStatus     RenewalStatus    @default(ACTIVE)
+  renewalChecklist  Json?            // Structured checklist items (non-sensitive steps like "Book appointment", "Gather ID")
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([category])
+  @@index([expiryDate])
+  @@index([renewalStatus])
+  @@map("document_metadata")
+}
+
+model ExpiryReminder {
+  id           String       @id @default(cuid())
+  documentId   String
+  reminderType ReminderType
+  scheduledFor DateTime
+  sentAt       DateTime?
+  channel      String       @default("IN_APP_AND_EMAIL")
+  createdAt    DateTime     @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  // Ensures idempotency: a document receives each reminder tier at most once per expiry cycle
+  @@unique([documentId, reminderType])
+  @@index([scheduledFor])
+  @@map("expiry_reminders")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model EmergencyContact {
+  id                 String                 @id @default(cuid())
+  ownerId            String
+  familyId           String?
+  nomineeUserId      String?
+  nomineeName        String
+  nomineeEmail       String
+  relationship       String
+  waitingPeriodHours Int                    @default(72)
+  status             EmergencyContactStatus @default(INVITED)
+  nomineePublicKey   String?
+  wrappedVaultKeyId  String?
+  notes              String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  owner    User               @relation("EmergencyOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  nominee  User?              @relation("EmergencyNominee", fields: [nomineeUserId], references: [id], onDelete: SetNull)
+  family   Family?            @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  requests EmergencyRequest[]
+
+  @@unique([ownerId, nomineeEmail])
+  @@index([nomineeUserId])
+  @@index([nomineeEmail])
+  @@map("emergency_contacts")
+}
+
+model EmergencyRequest {
+  id                 String                @id @default(cuid())
+  emergencyContactId String
+  requesterUserId    String
+  state              EmergencyRequestState @default(PENDING)
+  reason             String
+  waitingPeriodHours Int
+  waitStartedAt      DateTime?
+  waitUntil          DateTime?
+  reviewedAt         DateTime?
+  releasedAt         DateTime?
+  expiresAt          DateTime?
+  decisionNote       String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  emergencyContact EmergencyContact @relation(fields: [emergencyContactId], references: [id], onDelete: Cascade)
+  requester        User             @relation("EmergencyRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
+
+  @@index([emergencyContactId])
+  @@index([requesterUserId])
+  @@index([state])
+  @@index([waitUntil])
+  @@map("emergency_requests")
+}
+
+model WrappedVaultKey {
+  id              String     @id @default(cuid())
+  userId          String
+  familyId        String?
+  purpose         KeyPurpose
+  wrappedKey      String     // Sealed with libsodium X25519 crypto_box_seal OR wrapped with AES-256-GCM
+  nonce           String?
+  recipientPubKey String?
+  keyVersion      Int        @default(1)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  family Family? @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([familyId])
+  @@map("wrapped_vault_keys")
+}
+
+model DocumentPack {
+  id                String   @id @default(cuid())
+  ownerId           String
+  title             String
+  packType          PackType @default(CUSTOM)
+  description       String?
+  documentIds       String[]
+  encryptedManifest String   // AES-256-GCM encrypted pack details
+  manifestNonce     String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  shareLinks ShareLink[]
+
+  @@index([ownerId])
+  @@map("document_packs")
+}
+
+model ShareLink {
+  id                  String    @id @default(cuid())
+  ownerId             String
+  packId              String?
+  shareToken          String    @unique
+  title               String
+  documentIds         String[]
+  storageKey          String    // Encrypted share bundle stored in object storage
+  payloadNonce        String
+  passphraseProtected Boolean   @default(false)
+  shareSalt           String?   // Used for Argon2id derivation when passphraseProtected = true
+  maxViews            Int?
+  viewCount           Int       @default(0)
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  createdAt           DateTime  @default(now())
+
+  owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  pack  DocumentPack? @relation(fields: [packId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@index([shareToken])
+  @@index([expiresAt])
+  @@map("share_links")
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  familyId   String?
+  action     String   // e.g., DOCUMENT_UPLOADED, DOCUMENT_UPDATED, FAMILY_INVITED, EMERGENCY_REQUESTED
+  targetType String   // e.g., DOCUMENT, FAMILY, SHARE_LINK, EMERGENCY_REQUEST, VAULT_KEY
+  targetId   String?
+  ipAddress  String?
+  userAgent  String?
+  metadata   Json?    // Non-sensitive audit context ONLY (never filenames/keys/plaintext)
+  createdAt  DateTime @default(now())
+
+  actor  User    @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  family Family? @relation(fields: [familyId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([familyId, createdAt])
+  @@index([action])
+  @@map("activity_logs")
+}
