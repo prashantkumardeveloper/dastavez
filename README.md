@@ -7,6 +7,15 @@
   <p><strong>Your Family's Documents. Securely Remembered.</strong></p>
 
   <p>
+    <a href="https://dastavez-taupe.vercel.app" target="_blank" rel="noopener noreferrer">
+      <img src="https://img.shields.io/badge/LIVE_DEMO-Visit_Dastavez-10B981?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo on Vercel" />
+    </a>
+    <a href="https://dastavez-taupe.vercel.app" target="_blank" rel="noopener noreferrer">
+      <img src="https://img.shields.io/badge/Vercel-Production_Ready-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Deployed on Vercel" />
+    </a>
+  </p>
+
+  <p>
     <img src="https://img.shields.io/badge/Next.js-16.5-0F172A?style=for-the-badge&logo=nextdotjs" alt="Next.js" />
     <img src="https://img.shields.io/badge/TypeScript-5.x-1E3A8A?style=for-the-badge&logo=typescript" alt="TypeScript" />
     <img src="https://img.shields.io/badge/PostgreSQL-Prisma_7-047857?style=for-the-badge&logo=postgresql" alt="PostgreSQL + Prisma" />
@@ -14,6 +23,15 @@
     <img src="https://img.shields.io/badge/OCR-Tesseract.js_Browser_Local-4338CA?style=for-the-badge" alt="Browser OCR" />
   </p>
 </div>
+
+---
+
+## 🚀 Live Demo
+
+Dastavez is live on Vercel!
+Experience the privacy-first family document vault with browser-side zero-knowledge encryption, local OCR, expiry radar, and controlled emergency access.
+
+🌐 **[Visit Dastavez – Live Application](https://dastavez-taupe.vercel.app)** (`https://dastavez-taupe.vercel.app`)
 
 ---
 
