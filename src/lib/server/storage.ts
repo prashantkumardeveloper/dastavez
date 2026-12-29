@@ -6,10 +6,11 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { del, get, put } from "@vercel/blob";
 import { getEnv } from "@/lib/env";
 
 export interface StorageProvider {
-  driver: "s3" | "local";
+  driver: "s3" | "vercel-blob" | "local";
   bucketName: string;
   putObject(key: string, body: Uint8Array, contentType?: string): Promise<void>;
   getObject(key: string): Promise<Uint8Array>;
@@ -59,6 +60,56 @@ class LocalStorageProvider implements StorageProvider {
     await unlink(targetPath).catch((err: NodeJS.ErrnoException) => {
       if (err.code !== "ENOENT") throw err;
     });
+  }
+}
+
+class VercelBlobStorageProvider implements StorageProvider {
+  readonly driver = "vercel-blob" as const;
+  readonly bucketName = "vercel-private-blob";
+
+  async putObject(
+    key: string,
+    body: Uint8Array,
+    contentType = "application/octet-stream"
+  ): Promise<void> {
+    const safeKey = sanitizeStorageKey(key);
+    await put(safeKey, Buffer.from(body), {
+      access: "private",
+      contentType,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    });
+  }
+
+  async getObject(key: string): Promise<Uint8Array> {
+    const safeKey = sanitizeStorageKey(key);
+    const result = await get(safeKey, { access: "private", useCache: false });
+    if (!result || result.statusCode !== 200 || !result.stream) {
+      throw new Error("Encrypted object not found in private blob storage.");
+    }
+    const reader = result.stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const safeKey = sanitizeStorageKey(key);
+    await del(safeKey).catch(() => {});
   }
 }
 
@@ -133,9 +184,20 @@ let cachedProvider: StorageProvider | null = null;
 export function getStorageProvider(): StorageProvider {
   if (cachedProvider) return cachedProvider;
   const env = getEnv();
+
   if (env.STORAGE_DRIVER === "s3") {
     cachedProvider = new S3StorageProvider();
+  } else if (
+    env.STORAGE_DRIVER === "vercel-blob" ||
+    Boolean(process.env.BLOB_READ_WRITE_TOKEN)
+  ) {
+    cachedProvider = new VercelBlobStorageProvider();
   } else {
+    if (process.env.VERCEL === "1") {
+      throw new Error(
+        "Persistent object storage is required on Vercel. Configure STORAGE_DRIVER=s3 or BLOB_READ_WRITE_TOKEN."
+      );
+    }
     cachedProvider = new LocalStorageProvider(env.LOCAL_STORAGE_DIR);
   }
   return cachedProvider;

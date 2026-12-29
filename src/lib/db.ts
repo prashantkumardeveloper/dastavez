@@ -9,18 +9,20 @@ const globalForPrisma = globalThis as unknown as {
 
 function createPrismaClient(): PrismaClient {
   const connectionString =
-    process.env.DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:5432/dastavez";
+    process.env.POSTGRES_PRISMA_URL ??
+    process.env.DATABASE_URL ??
+    "postgresql://postgres:postgres@127.0.0.1:5432/dastavez";
 
   const pool =
     globalForPrisma.pgPool ??
     new Pool({
       connectionString,
-      max: 10,
+      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: 20000,
+      connectionTimeoutMillis: 10000,
     });
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.pgPool = pool;
-  }
+  globalForPrisma.pgPool = pool;
 
   const adapter = new PrismaPg(pool);
   return new PrismaClient({
@@ -30,7 +32,4 @@ function createPrismaClient(): PrismaClient {
 }
 
 export const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.prisma = prisma;

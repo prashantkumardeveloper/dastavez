@@ -10,7 +10,7 @@ export interface EmailPayload {
 
 export interface EmailSendResult {
   delivered: boolean;
-  mode: "smtp" | "local-log";
+  mode: "smtp" | "local-log" | "unconfigured";
   messageId?: string;
 }
 
@@ -18,6 +18,16 @@ export async function sendEmail(payload: EmailPayload): Promise<EmailSendResult>
   const env = getEnv();
 
   if (!env.SMTP_HOST) {
+    if (env.NODE_ENV === "production") {
+      console.warn(
+        `[Dastavez Email] SMTP_HOST is not configured in production; email to ${payload.to} (${payload.subject}) was not delivered.`
+      );
+      return {
+        delivered: false,
+        mode: "unconfigured",
+      };
+    }
+
     console.info(
       `[Dastavez Email Dev Mode] To: ${payload.to} | Subject: ${payload.subject}\n${payload.text}`
     );
